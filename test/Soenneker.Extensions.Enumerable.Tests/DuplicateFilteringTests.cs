@@ -49,4 +49,18 @@ public sealed class DuplicateFilteringTests
         int[] source = [1];
         source.RemoveDuplicates<int, int>(_ => throw new InvalidOperationException()).Should().BeSameAs(source);
     }
+
+    [Test]
+    public void ContainsDuplicates_HandlesNullsAndBothSidesOfTheSmallSequenceThreshold()
+    {
+        foreach (int size in new[] { 2, 8, 9, 64 })
+        {
+            string?[] items = System.Linq.Enumerable.Range(0, size).Select(i => i.ToString()).ToArray();
+            items[0] = null;
+            items.ContainsDuplicates().Should().BeFalse();
+            items[^1] = null;
+            items.ContainsDuplicates().Should().BeTrue();
+            items.ToList().ContainsDuplicates().Should().BeTrue();
+        }
+    }
 }

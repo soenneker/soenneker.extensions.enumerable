@@ -216,11 +216,40 @@ public static class EnumerableExtension
         if (count is 0 or 1)
             return false;
 
+        if (enumerable is T[] array)
+            return ContainsDuplicatesInSpan<T>(array);
+
+        if (enumerable is List<T> list)
+            return ContainsDuplicatesInSpan<T>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list));
+
         var set = count > 1 ? new HashSet<T>(count) : new HashSet<T>();
 
         foreach (T item in enumerable)
         {
             if (!set.Add(item))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool ContainsDuplicatesInSpan<T>(ReadOnlySpan<T> items)
+    {
+        if (items.Length <= 8)
+        {
+            for (int i = 1; i < items.Length; i++)
+            {
+                if (items[..i].Contains(items[i]))
+                    return true;
+            }
+
+            return false;
+        }
+
+        var seen = new HashSet<T>(items.Length);
+        foreach (T item in items)
+        {
+            if (!seen.Add(item))
                 return true;
         }
 
@@ -358,8 +387,21 @@ public static class EnumerableExtension
         if (includeIdentity)
             hc.Add(RuntimeHelpers.GetHashCode(enumerable));
 
-        foreach (T item in enumerable)
-            hc.Add(item);
+        if (enumerable is T[] array)
+        {
+            foreach (T item in array)
+                hc.Add(item);
+        }
+        else if (enumerable is List<T> list)
+        {
+            foreach (T item in list)
+                hc.Add(item);
+        }
+        else
+        {
+            foreach (T item in enumerable)
+                hc.Add(item);
+        }
 
         return hc.ToHashCode();
     }
@@ -381,8 +423,7 @@ public static class EnumerableExtension
 
         var result = new List<T>(estimatedCapacity);
 
-        foreach (T item in enumerable)
-            result.Add(item);
+        result.AddRange(enumerable);
 
         // The accumulated result also holds the pending breadth-first traversal.
         for (var index = 0; index < result.Count; index++)
@@ -393,8 +434,7 @@ public static class EnumerableExtension
             if (children is null)
                 continue;
 
-            foreach (T child in children)
-                result.Add(child);
+            result.AddRange(children);
         }
 
         return result;
