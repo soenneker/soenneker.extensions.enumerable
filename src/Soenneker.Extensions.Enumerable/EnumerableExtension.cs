@@ -20,6 +20,8 @@ namespace Soenneker.Extensions.Enumerable;
 /// </summary>
 public static class EnumerableExtension
 {
+    private static readonly ConditionalWeakTable<LambdaExpression, Delegate> _selectors = new();
+
     /// <summary>
     /// Determines whether the collection is null or contains no elements.
     /// </summary>
@@ -399,9 +401,9 @@ public static class EnumerableExtension
     }
 
     /// <summary>
-    /// Expression-based overload; compiles a delegate once per call (no reflection per item).
+    /// Flattens a tree using a compiled selector cached for the lifetime of the expression.
     /// </summary>
-    /// <returns>Expression-based overload; compiles a delegate once per call (no reflection per item).</returns>
+    /// <returns>The nodes in breadth-first order, or null for a null source.</returns>
     [Pure]
     [return: NotNullIfNotNull("enumerable")]
     public static List<T>? ToFlattenedFromRecursiveExpr<T>(this IEnumerable<T>? enumerable, Expression<Func<T, IEnumerable<T>?>> childCollection)
@@ -411,8 +413,7 @@ public static class EnumerableExtension
 
         ArgumentNullException.ThrowIfNull(childCollection);
 
-        // Compile once per call. If you call this in tight loops, prefer the Func<> overload.
-        Func<T, IEnumerable<T>?> selector = childCollection.Compile();
+        var selector = (Func<T, IEnumerable<T>?>)_selectors.GetValue(childCollection, static expression => expression.Compile());
         return enumerable.ToFlattenedFromRecursive(selector);
     }
 
