@@ -10,7 +10,7 @@
     <ItemGroup>
         <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
         <PackageReference Include="Soenneker.Dtos.IdNamePair" Version="11.0.759" />
-        <PackageReference Include="TUnit" Version="1.93.0" />
+        <PackageReference Include="TUnit" Version="1.94.0" />
     </ItemGroup>
 
     <ItemGroup>
