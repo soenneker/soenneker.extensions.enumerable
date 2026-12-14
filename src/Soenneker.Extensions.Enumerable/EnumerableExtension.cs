@@ -319,17 +319,9 @@ public static class EnumerableExtension
         if (source is null)
             return null;
 
-        return RemoveNullsRefInternal(source);
+        return source.Where(static item => item is not null)!;
     }
 
-    private static IEnumerable<T> RemoveNullsRefInternal<T>(IEnumerable<T?> source) where T : class
-    {
-        foreach (T? item in source)
-        {
-            if (item is not null)
-                yield return item;
-        }
-    }
     /// <summary>
     /// Filters null elements from a nullable sequence and preserves a null source as null.
     /// </summary>
@@ -343,7 +335,26 @@ public static class EnumerableExtension
         if (source is null)
             return null;
 
+        if (source is T?[] array)
+            return RemoveNullsFromArray(array);
+        if (source is List<T?> list)
+            return RemoveNullsFromList(list);
+
         return RemoveNullsNullableStructInternal(source);
+
+        static IEnumerable<T> RemoveNullsFromArray(T?[] array)
+        {
+            foreach (T? item in array)
+                if (item.HasValue)
+                    yield return item.GetValueOrDefault();
+        }
+
+        static IEnumerable<T> RemoveNullsFromList(List<T?> list)
+        {
+            foreach (T? item in list)
+                if (item.HasValue)
+                    yield return item.GetValueOrDefault();
+        }
     }
 
     private static IEnumerable<T> RemoveNullsNullableStructInternal<T>(IEnumerable<T?> source) where T : struct
