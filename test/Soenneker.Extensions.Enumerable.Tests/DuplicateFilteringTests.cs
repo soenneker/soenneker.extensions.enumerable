@@ -75,4 +75,42 @@ public sealed class DuplicateFilteringTests
             items.ToList().ContainsDuplicates().Should().BeTrue();
         }
     }
+
+    [Test]
+    public void Byte_domain_is_unique_until_a_value_repeats()
+    {
+        byte[] all = System.Linq.Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
+        all.ContainsDuplicates().Should().BeFalse();
+        all.Append((byte)42).ToList().ContainsDuplicates().Should().BeTrue();
+        all[^1] = 63;
+        all.ContainsDuplicates().Should().BeTrue();
+    }
+
+    [Test]
+    public void Repeated_string_samples_still_compare_entire_values()
+    {
+        string[] items = System.Linq.Enumerable.Range(0, 300)
+            .Select(i => "common" + i.ToString("D3") + new string('x', 64)).ToArray();
+        items.ContainsDuplicates().Should().BeFalse();
+        items[5] = new string(items[3].ToCharArray());
+        items.ContainsDuplicates().Should().BeTrue();
+        items[5] = "different";
+        items[^1] = items[0];
+        items.ToList().ContainsDuplicates().Should().BeTrue();
+    }
+
+    [Test]
+    public void Reused_storage_preserves_default_equality_at_size_boundaries()
+    {
+        foreach (int size in new[] { 8, 9, 127, 128, 129, 255, 256, 257, 1024 })
+        {
+            int?[] items = System.Linq.Enumerable.Range(0, size).Select(i => (int?)(i << 16)).ToArray();
+            items[0] = null;
+            items.ContainsDuplicates().Should().BeFalse();
+            items[^1] = null;
+            items.ContainsDuplicates().Should().BeTrue();
+            items[^1] = -1;
+            items.ToList().ContainsDuplicates().Should().BeFalse();
+        }
+    }
 }

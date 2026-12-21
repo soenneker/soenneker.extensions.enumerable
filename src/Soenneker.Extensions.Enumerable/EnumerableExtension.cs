@@ -2,12 +2,15 @@ using Soenneker.Extensions.Task;
 using Soenneker.Extensions.ValueTask;
 using Soenneker.Utils.Random;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Contracts;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -214,6 +217,12 @@ public static class EnumerableExtension
         if (enumerable is null)
             return false;
 
+        if (enumerable is T[] array)
+            return ContainsDuplicatesInSpan<T>(array);
+
+        if (enumerable is List<T> list)
+            return ContainsDuplicatesInSpan<T>(CollectionsMarshal.AsSpan(list));
+
         int count = enumerable.TryGetNonEnumeratedCount(out int c) ? c : -1;
 
         if (count is 0 or 1)
@@ -221,12 +230,6 @@ public static class EnumerableExtension
 
         if (enumerable is HashSet<T> unique && ReferenceEquals(unique.Comparer, EqualityComparer<T>.Default))
             return false;
-
-        if (enumerable is T[] array)
-            return ContainsDuplicatesInSpan<T>(array);
-
-        if (enumerable is List<T> list)
-            return ContainsDuplicatesInSpan<T>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list));
 
         var set = count > 1 ? new HashSet<T>(count) : new HashSet<T>();
 
@@ -241,7 +244,31 @@ public static class EnumerableExtension
 
     private static bool ContainsDuplicatesInSpan<T>(ReadOnlySpan<T> items)
     {
-        if (items.Length <= 8)
+        if (items.Length < 2)
+            return false;
+
+        if (typeof(T) == typeof(byte))
+        {
+            // More than 256 bytes must repeat a value.
+            if (items.Length > 256)
+                return true;
+
+            Span<ulong> bits = stackalloc ulong[4];
+            bits.Clear();
+            foreach (T item in items)
+            {
+                byte value = (byte)(object)item!;
+                ulong mask = 1UL << (value & 63);
+                ref ulong word = ref bits[value >> 6];
+                if ((word & mask) != 0)
+                    return true;
+                word |= mask;
+            }
+
+            return false;
+        }
+
+        if (items.Length <= (typeof(T) == typeof(int) ? 4 : 8))
         {
             for (int i = 1; i < items.Length; i++)
             {
@@ -252,6 +279,61 @@ public static class EnumerableExtension
             return false;
         }
 
+        return ContainsDuplicatesByHash(items);
+    }
+
+    private static bool ContainsDuplicatesByHash<T>(ReadOnlySpan<T> items)
+    {
+        // Limit pooled storage to 16 MiB per call. Larger inputs use the framework set.
+        if (items.Length > (1 << 20))
+            return ContainsDuplicatesWithSet(items);
+
+        // Store one-based bucket heads and link back into the input instead of copying T.
+        int bucketCount = (int)BitOperations.RoundUpToPowerOf2((uint)items.Length);
+        int required = bucketCount + items.Length * 2;
+        int[]? rented = null;
+        Span<int> storage = required <= 384 ? stackalloc int[required] : (rented = ArrayPool<int>.Shared.Rent(required));
+        try
+        {
+            Span<int> buckets = storage[..bucketCount];
+            buckets.Clear();
+            Span<int> hashes = storage.Slice(bucketCount, items.Length);
+            Span<int> links = storage[(bucketCount + items.Length)..];
+            int shift = 32 - BitOperations.Log2((uint)bucketCount);
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                T item = items[i];
+                int hash = item is null ? 0 :
+                    typeof(T) == typeof(string) ? GetStringHash((string)(object)item) : item.GetHashCode();
+
+                // Use the high bits of a multiplicative hash so aligned values spread across buckets.
+                int bucket = (int)(unchecked((uint)hash * 2_654_435_769u) >> shift);
+                int collisions = 0;
+                for (int j = buckets[bucket] - 1; j >= 0; j = links[j])
+                {
+                    if (hashes[j] == hash && EqualityComparer<T>.Default.Equals(items[j], item))
+                        return true;
+                    if (typeof(T) == typeof(string) && ++collisions >= 12)
+                        return ContainsDuplicatesWithSet(items);
+                }
+
+                links[i] = buckets[bucket] - 1;
+                hashes[i] = hash;
+                buckets[bucket] = i + 1;
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<int>.Shared.Return(rented);
+        }
+    }
+
+    private static bool ContainsDuplicatesWithSet<T>(ReadOnlySpan<T> items)
+    {
         var seen = new HashSet<T>(items.Length);
         foreach (T item in items)
         {
@@ -260,6 +342,26 @@ public static class EnumerableExtension
         }
 
         return false;
+    }
+
+    // Sample long strings before checking full ordinal equality. Repeated samples can
+    // occur in structured data, so switch to full hashing if a chain gets long.
+    private static int GetStringHash(string text)
+    {
+        if (text.Length < 12)
+            return text.GetHashCode();
+
+        ReadOnlySpan<char> chars = text;
+        uint hash = Sample(chars);
+        hash = unchecked(hash * 31 + Sample(chars[((chars.Length - 3) / 2)..]));
+        hash = unchecked(hash * 31 + Sample(chars[^4..]));
+        return unchecked((int)hash ^ text.Length);
+
+        static uint Sample(ReadOnlySpan<char> span)
+        {
+            ulong block = MemoryMarshal.Read<ulong>(MemoryMarshal.AsBytes(span));
+            return unchecked((uint)block) ^ BitOperations.RotateLeft((uint)(block >> 32), 7);
+        }
     }
 
     /// <summary>
