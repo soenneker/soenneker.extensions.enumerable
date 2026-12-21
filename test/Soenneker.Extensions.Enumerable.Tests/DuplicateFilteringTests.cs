@@ -8,6 +8,18 @@ namespace Soenneker.Extensions.Enumerable.Tests;
 public sealed class DuplicateFilteringTests
 {
     [Test]
+    public void Removing_duplicates_respects_default_equality_even_with_a_custom_set_comparer()
+    {
+        var source = new HashSet<string>(ReferenceEqualityComparer.Instance) { new string('a', 2), new string('a', 2) };
+        source.RemoveDuplicates().Should().Equal("aa");
+        source.ContainsDuplicates().Should().BeTrue();
+
+        var unique = new HashSet<int> { 1, 2 };
+        unique.RemoveDuplicates().Should().BeSameAs(unique);
+        unique.ContainsDuplicates().Should().BeFalse();
+    }
+
+    [Test]
     public void Filtering_IsLazy_AndPreservesFirstOccurrences()
     {
         int enumerations = 0;

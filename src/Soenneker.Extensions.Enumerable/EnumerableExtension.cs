@@ -78,6 +78,9 @@ public static class EnumerableExtension
         if (countKnown && count <= 1)
             return enumerable;
 
+        if (enumerable is HashSet<T> set && ReferenceEquals(set.Comparer, EqualityComparer<T>.Default))
+            return set;
+
         return enumerable.Distinct();
     }
 
@@ -214,6 +217,9 @@ public static class EnumerableExtension
         int count = enumerable.TryGetNonEnumeratedCount(out int c) ? c : -1;
 
         if (count is 0 or 1)
+            return false;
+
+        if (enumerable is HashSet<T> unique && ReferenceEquals(unique.Comparer, EqualityComparer<T>.Default))
             return false;
 
         if (enumerable is T[] array)
