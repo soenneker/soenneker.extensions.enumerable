@@ -8,6 +8,47 @@ namespace Soenneker.Extensions.Enumerable.Tests;
 public sealed class DuplicateFilteringTests
 {
     [Test]
+    public void Byte_streams_stop_on_the_first_duplicate_and_dispose_the_iterator()
+    {
+        bool disposed = false;
+        IEnumerable<sbyte> Source()
+        {
+            try
+            {
+                yield return -128;
+                yield return 127;
+                yield return -128;
+                throw new InvalidOperationException();
+            }
+            finally
+            {
+                disposed = true;
+            }
+        }
+
+        Source().ContainsDuplicates().Should().BeTrue();
+        disposed.Should().BeTrue();
+        var queue = new Queue<byte>(System.Linq.Enumerable.Range(0, 256).Select(x => (byte)x));
+        queue.ContainsDuplicates().Should().BeFalse();
+        queue.Enqueue(255);
+        queue.ContainsDuplicates().Should().BeTrue();
+    }
+
+    [Test]
+    public void Large_inputs_cover_the_full_sixteen_bit_domain()
+    {
+        var numbers = System.Linq.Enumerable.Range(short.MinValue, 65536).Select(x => (short)x).ToArray();
+        numbers.ContainsDuplicates().Should().BeFalse();
+        numbers[^1] = numbers[0];
+        numbers.ContainsDuplicates().Should().BeTrue();
+
+        var letters = System.Linq.Enumerable.Range(0, 65536).Select(x => (char)x).ToList();
+        letters.ContainsDuplicates().Should().BeFalse();
+        letters.Add('a');
+        letters.ContainsDuplicates().Should().BeTrue();
+    }
+
+    [Test]
     public void Removing_duplicates_respects_default_equality_even_with_a_custom_set_comparer()
     {
         var source = new HashSet<string>(ReferenceEqualityComparer.Instance) { new string('a', 2), new string('a', 2) };
