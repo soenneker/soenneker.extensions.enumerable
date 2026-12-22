@@ -46,6 +46,6 @@
     <ItemGroup>
         <PackageReference Include="Soenneker.Extensions.Task" Version="11.0.151" />
         <PackageReference Include="Soenneker.Extensions.ValueTask" Version="11.0.143" />
-        <PackageReference Include="Soenneker.Utils.Random" Version="11.0.157" />
+        <PackageReference Include="Soenneker.Utils.Random" Version="11.0.159" />
     </ItemGroup>
 </Project>
