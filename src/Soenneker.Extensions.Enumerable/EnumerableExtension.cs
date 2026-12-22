@@ -407,10 +407,30 @@ public static class EnumerableExtension
             return false;
         }
 
-        foreach (T item in source)
+        return ContainsNonIndexed(source, predicate);
+    }
+
+    private static bool ContainsNonIndexed<T>(IEnumerable<T> source, Func<T, bool> predicate)
+    {
+        if (source.GetType() == typeof(Queue<T>))
         {
-            if (predicate(item))
-                return true;
+            foreach (T item in (Queue<T>)source)
+                if (predicate(item)) return true;
+        }
+        else if (source.GetType() == typeof(Stack<T>))
+        {
+            foreach (T item in (Stack<T>)source)
+                if (predicate(item)) return true;
+        }
+        else if (source.GetType() == typeof(HashSet<T>))
+        {
+            foreach (T item in (HashSet<T>)source)
+                if (predicate(item)) return true;
+        }
+        else
+        {
+            foreach (T item in source)
+                if (predicate(item)) return true;
         }
 
         return false;
@@ -517,12 +537,33 @@ public static class EnumerableExtension
                 hc.Add(item);
         }
         else
+            AddNonIndexed(ref hc, enumerable);
+
+        return hc.ToHashCode();
+    }
+
+    private static void AddNonIndexed<T>(ref HashCode hc, IEnumerable<T> enumerable)
+    {
+        if (enumerable.GetType() == typeof(Queue<T>))
+        {
+            foreach (T item in (Queue<T>)enumerable)
+                hc.Add(item);
+        }
+        else if (enumerable.GetType() == typeof(Stack<T>))
+        {
+            foreach (T item in (Stack<T>)enumerable)
+                hc.Add(item);
+        }
+        else if (enumerable.GetType() == typeof(HashSet<T>))
+        {
+            foreach (T item in (HashSet<T>)enumerable)
+                hc.Add(item);
+        }
+        else
         {
             foreach (T item in enumerable)
                 hc.Add(item);
         }
-
-        return hc.ToHashCode();
     }
 
     /// <summary>
