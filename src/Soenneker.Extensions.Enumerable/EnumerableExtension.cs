@@ -231,8 +231,8 @@ public static class EnumerableExtension
         if (enumerable is HashSet<T> unique && ReferenceEquals(unique.Comparer, EqualityComparer<T>.Default))
             return false;
 
-        if (typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte))
-            return ContainsRepeatedByte(enumerable);
+        if (typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte) || (IsWord<T>() && count >= 64))
+            return ContainsRepeatedSmallValue(enumerable);
 
         var set = count > 1 ? new HashSet<T>(count) : new HashSet<T>();
 
@@ -245,25 +245,30 @@ public static class EnumerableExtension
         return false;
     }
 
-    private static bool ContainsRepeatedByte<T>(IEnumerable<T> source)
+    private static bool ContainsRepeatedSmallValue<T>(IEnumerable<T> source)
     {
         if (source.GetType() == typeof(Queue<T>))
-            return ContainsRepeatedByte<T, Queue<T>.Enumerator>(((Queue<T>)source).GetEnumerator());
+            return ContainsRepeatedSmallValue<T, Queue<T>.Enumerator>(((Queue<T>)source).GetEnumerator());
         if (source.GetType() == typeof(Stack<T>))
-            return ContainsRepeatedByte<T, Stack<T>.Enumerator>(((Stack<T>)source).GetEnumerator());
+            return ContainsRepeatedSmallValue<T, Stack<T>.Enumerator>(((Stack<T>)source).GetEnumerator());
 
-        return ContainsRepeatedByte<T, IEnumerator<T>>(source.GetEnumerator());
+        return ContainsRepeatedSmallValue<T, IEnumerator<T>>(source.GetEnumerator());
     }
 
-    private static bool ContainsRepeatedByte<T, TEnumerator>(TEnumerator iterator) where TEnumerator : IEnumerator<T>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static bool ContainsRepeatedSmallValue<T, TEnumerator>(TEnumerator iterator) where TEnumerator : IEnumerator<T>
     {
-        Span<ulong> bits = stackalloc ulong[4];
-        bits.Clear();
+        ulong[]? rented = null;
         try
         {
+            Span<ulong> bits = IsWord<T>()
+                ? (rented = ArrayPool<ulong>.Shared.Rent(_wordCount)).AsSpan(0, _wordCount)
+                : stackalloc ulong[4];
+            bits.Clear();
             while (iterator.MoveNext())
             {
-                if (!MarkByte(bits, iterator.Current))
+                T current = iterator.Current;
+                if (IsWord<T>() ? !MarkWord(rented!, current) : !MarkByte(bits, current))
                     return true;
             }
 
@@ -271,6 +276,8 @@ public static class EnumerableExtension
         }
         finally
         {
+            if (rented is not null)
+                ArrayPool<ulong>.Shared.Return(rented);
             iterator.Dispose();
         }
     }
@@ -321,36 +328,44 @@ public static class EnumerableExtension
             return false;
         }
 
-        if ((typeof(T) == typeof(short) || typeof(T) == typeof(ushort) || typeof(T) == typeof(char)) && items.Length >= 16384)
+        if ((typeof(T) == typeof(short) || typeof(T) == typeof(ushort) || typeof(T) == typeof(char)) && items.Length >= 128)
             return ContainsRepeatedWord(items);
 
         return ContainsDuplicatesByHash(items);
     }
 
-    // At 16384 elements the index chains need at least 192 KiB. A full 16-bit bitmap needs 8 KiB.
+    private const int _wordCount = 65536 / 64;
+
+    private static bool IsWord<T>() => typeof(T) == typeof(short) || typeof(T) == typeof(ushort) || typeof(T) == typeof(char);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool MarkWord<T>(ulong[] bits, T item)
+    {
+        ushort value = typeof(T) == typeof(char) ? (char)(object)item! :
+            typeof(T) == typeof(short) ? unchecked((ushort)(short)(object)item!) : (ushort)(object)item!;
+        ulong mask = 1UL << (value & 63);
+        ref ulong word = ref bits[value >> 6];
+        if ((word & mask) != 0)
+            return false;
+        word |= mask;
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static bool ContainsRepeatedWord<T>(ReadOnlySpan<T> items)
     {
-        const int domainSize = 1 << 16;
-        if (items.Length > domainSize)
+        if (items.Length > 65536 || EqualityComparer<T>.Default.Equals(items[0], items[1]))
             return true;
 
-        const int wordCount = domainSize / 64;
-        ulong[] bits = ArrayPool<ulong>.Shared.Rent(wordCount);
+        ulong[] bits = ArrayPool<ulong>.Shared.Rent(_wordCount);
         try
         {
-            Array.Clear(bits, 0, wordCount);
+            Array.Clear(bits, 0, _wordCount);
             foreach (T item in items)
             {
-                ushort value = typeof(T) == typeof(char) ? (char)(object)item! :
-                    typeof(T) == typeof(short) ? unchecked((ushort)(short)(object)item!) : (ushort)(object)item!;
-                ulong mask = 1UL << (value & 63);
-                ref ulong word = ref bits[value >> 6];
-                if ((word & mask) != 0)
+                if (!MarkWord(bits, item))
                     return true;
-
-                word |= mask;
             }
-
             return false;
         }
         finally

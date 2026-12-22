@@ -154,4 +154,20 @@ public sealed class DuplicateFilteringTests
             items.ToList().ContainsDuplicates().Should().BeFalse();
         }
     }
+
+    [Test]
+    public void Word_queues_and_stacks_detect_repeats_across_the_full_range()
+    {
+        var queue = new Queue<short>(System.Linq.Enumerable.Range(0, 128).Select(i => (short)(i * 257)));
+        queue.Enqueue(short.MinValue);
+        queue.ContainsDuplicates().Should().BeFalse();
+        queue.Enqueue(short.MinValue);
+        queue.ContainsDuplicates().Should().BeTrue();
+
+        var stack = new Stack<ushort>(System.Linq.Enumerable.Range(0, 128).Select(i => (ushort)i));
+        stack.Push(ushort.MaxValue);
+        stack.ContainsDuplicates().Should().BeFalse();
+        stack.Push(0);
+        stack.ContainsDuplicates().Should().BeTrue();
+    }
 }
